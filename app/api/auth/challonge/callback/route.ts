@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 // Admin client bypasses RLS to safely store server-only tokens
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SECRET_KEY!!
+  process.env.SUPABASE_SECRET_KEY!
 );
 
 export async function GET(req: NextRequest) {
