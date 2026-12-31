@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { createClient } from "@/utils/supabase/server"; // adjust to your server client path
+import { createClient } from "@/lib/supabaseServer";
 import TournamentManager from "@/components/TournamentManager";
 import { TournamentSignupForm } from "@/components/TournamentSignupForm";
 // import { OrganizerTournamentPanel } from "@/components/OrganizerTournamentPanel";

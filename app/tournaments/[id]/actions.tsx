@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/utils/supabase/server"; // adjust import to your server client path
+import { createClient } from "@/lib/supabaseServer";
 
 export type SignupResult =
   | { success: true; message: string }

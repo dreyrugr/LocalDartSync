@@ -329,10 +329,10 @@ export default function TournamentManager({
                   id="walker-select"
                   value={preferredWalker}
                   onChange={(e) => setPreferredWalker(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-base sm:min-h-10 sm:text-sm dark:border-amber-800 dark:bg-zinc-900"
+                  className="min-h-11 w-full rounded-md border border-amber-800 bg-zinc-900 px-2.5 py-1.5 text-base text-zinc-100 sm:min-h-10 sm:text-sm"
                 >
                   <option value="">🎲 Pick walker randomly</option>
-                  {players.map((p) => (
+                  {walkerCandidates.map((p) => (
                     <option key={p} value={p}>
                       {p}
                     </option>
