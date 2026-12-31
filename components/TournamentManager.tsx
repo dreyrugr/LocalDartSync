@@ -7,6 +7,15 @@ import {
   type PairingResult,
 } from "@/lib/pairing";
 
+interface Signup {
+  id: string;
+  player_name: string;
+  email: string | null;
+  walker_eligible: boolean;
+  source: string;
+  partner_name: string | null;
+}
+
 interface Tournament {
   id: string;
   challonge_id: string;
@@ -19,8 +28,10 @@ interface Tournament {
 
 export default function TournamentManager({
   tournament,
+  initialSignups = [],
 }: {
   tournament: Tournament;
+  initialSignups?: Signup[];
 }) {
   const isCompleted = tournament.status === "completed";
   const challongeLink = `https://challonge.com/${tournament.challonge_url}`;
@@ -32,7 +43,40 @@ export default function TournamentManager({
   const [pushStatus, setPushStatus] = useState<string | null>(null);
   const [pushErrors, setPushErrors] = useState<{ name: string; reason: string }[]>([]);
 
-  const players = useMemo(() => parsePlayerRoster(rawRoster), [rawRoster]);
+  const walkInPlayers = useMemo(() => parsePlayerRoster(rawRoster), [rawRoster]);
+
+  // Combine online sign-ups + manual walk-ins (case-insensitive dedupe)
+  const { players, nonWalkerNames } = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: string[] = [];
+    const noWalk = new Set<string>();
+
+    for (const s of initialSignups) {
+      const name = s.player_name.trim();
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        combined.push(name);
+        if (!s.walker_eligible) noWalk.add(key);
+      }
+    }
+
+    for (const name of walkInPlayers) {
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(name);
+      }
+    }
+
+    return { players: combined, nonWalkerNames: noWalk };
+  }, [initialSignups, walkInPlayers]);
+
+  const walkerCandidates = useMemo(
+    () => players.filter((p) => !nonWalkerNames.has(p.toLowerCase())),
+    [players, nonWalkerNames]
+  );
+
   const isOdd = players.length % 2 === 1;
 
   // Count raw non-empty entries so we can show how many duplicates were removed
@@ -170,17 +214,17 @@ export default function TournamentManager({
   return (
     <div className="mx-auto max-w-4xl space-y-6 overflow-x-hidden p-4 sm:p-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4 dark:border-zinc-800">
         <div className="min-w-0">
           <h1 className="break-words text-2xl font-bold tracking-tight">
             {tournament.title}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-500">
-            <span className="rounded bg-zinc-100 px-2 py-0.5 font-medium capitalize dark:bg-zinc-800">
+            <span className="rounded bg-zinc-900 px-2 py-0.5 font-medium capitalize dark:bg-zinc-800">
               {tournament.status.replace("_", " ")}
             </span>
             {tournament.format && (
-              <span className="rounded bg-zinc-100 px-2 py-0.5 font-medium capitalize dark:bg-zinc-800">
+              <span className="rounded bg-zinc-900 px-2 py-0.5 font-medium capitalize dark:bg-zinc-800">
                 {tournament.format.replace("_", " ")}
               </span>
             )}
@@ -197,7 +241,7 @@ export default function TournamentManager({
       </div>
 
       {isCompleted ? (
-        <section className="rounded-xl border border-zinc-200 bg-white p-6 text-center shadow-sm sm:p-8 dark:border-zinc-800 dark:bg-zinc-900">
+        <section className="rounded-xl border p-6 text-center shadow-sm sm:p-8 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-lg font-semibold">Tournament Completed</h2>
           <p className="mt-2 text-sm text-zinc-500">
             This tournament has wrapped up and is no longer accepting walk-ins.
@@ -215,7 +259,7 @@ export default function TournamentManager({
       ) : (
         <div className="grid gap-6 md:grid-cols-2">
           {/* Left: Walk-In Roster Input */}
-          <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
+          <section className="space-y-4 rounded-xl border p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">Walk-In Roster</h2>
               <span className="shrink-0 text-sm font-medium text-zinc-600 dark:text-zinc-400">
@@ -223,6 +267,32 @@ export default function TournamentManager({
               </span>
             </div>
 
+            {initialSignups.length > 0 && (
+              <div className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                <p className="text-xs font-medium text-zinc-400">
+                  Online Sign-Ups ({initialSignups.length})
+                </p>
+                <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
+                  {initialSignups.map((s) => (
+                    <li key={s.id} className="flex items-center justify-between gap-2">
+                      <span className="truncate text-zinc-200">{s.player_name}</span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {s.email && (
+                          <span className="max-w-[140px] truncate text-zinc-500">
+                            {s.email}
+                          </span>
+                        )}
+                        {!s.walker_eligible && (
+                          <span className="rounded bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                            No Walk
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <textarea
               value={rawRoster}
               onChange={(e) => setRawRoster(e.target.value)}
@@ -242,7 +312,12 @@ export default function TournamentManager({
 
             {/* Optional Walker Lock */}
             {isOdd && players.length >= 3 && (
-              <div className="space-y-1.5 rounded-lg bg-amber-50 p-3 dark:bg-amber-950/30">
+              {walkerCandidates.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+              <div className="space-y-1.5 rounded-lg p-3 dark:bg-amber-950/30">
                 <label
                   htmlFor="walker-select"
                   className="block text-xs font-medium text-amber-800 dark:text-amber-300"
@@ -277,14 +352,14 @@ export default function TournamentManager({
           </section>
 
           {/* Right: Generated Pairs */}
-          <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
+          <section className="space-y-4 rounded-xl border p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">Generated Teams</h2>
               {result && (
                 <button
                   type="button"
                   onClick={handleCopyForChallonge}
-                  className="min-h-9 rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  className="min-h-9 rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   {copied ? "Copied!" : "Copy List"}
                 </button>
@@ -298,7 +373,7 @@ export default function TournamentManager({
               </div>
             ) : (
               <div className="space-y-3">
-                <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+                <ul className="divide-y divide-zinc-200 rounded-lg border dark:divide-zinc-800 dark:border-zinc-800">
                   {result.pairs.map((pair, idx) => (
                     <li
                       key={pair.id}
@@ -315,7 +390,7 @@ export default function TournamentManager({
                 </ul>
 
                 {result.walker && (
-                  <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm dark:border-amber-800 dark:bg-amber-950/30">
+                  <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-amber-300 px-3.5 py-2.5 text-sm dark:border-amber-800 dark:bg-amber-950/30">
                     <span className="shrink-0 font-medium text-amber-800 dark:text-amber-300">
                       Walker
                     </span>
@@ -365,7 +440,7 @@ export default function TournamentManager({
               </div>
 
               {pushErrors.length > 0 && (
-                <ul className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                <ul className="space-y-1 rounded-lg border border-amber-300 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
                   {pushErrors.map((err) => (
                     <li key={err.name} className="break-words">
                       <span className="font-semibold">{err.name}:</span>{" "}
