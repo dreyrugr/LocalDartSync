@@ -312,18 +312,12 @@ export default function TournamentManager({
 
             {/* Optional Walker Lock */}
             {isOdd && players.length >= 3 && (
-              {walkerCandidates.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-              <div className="space-y-1.5 rounded-lg p-3 dark:bg-amber-950/30">
+              <div className="space-y-1.5 rounded-lg border border-amber-800 bg-amber-950/30 p-3">
                 <label
                   htmlFor="walker-select"
-                  className="block text-xs font-medium text-amber-800 dark:text-amber-300"
+                  className="block text-xs font-medium text-amber-300"
                 >
-                  Odd player count ({players.length}) — Choose a walker or leave
-                  random:
+                  Odd player count ({players.length}) — Choose a walker or leave random:
                 </label>
                 <select
                   id="walker-select"
