@@ -38,7 +38,7 @@ export default async function TournamentPage({
   } | null = null;
 
   if (user) {
-    const { data } = await supabase
+    const { data } = await supabaseAdmin
       .from("profiles")
       .select("display_name, default_walker_eligible, role")
       .eq("id", user.id)

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabaseServer";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export type SignupResult =
   | { success: true; message: string }
@@ -19,16 +20,34 @@ export async function submitTournamentSignup(
     return { success: false, error: "Please enter a player name." };
   }
 
-  const supabase = await createClient();
+  // 1. Check tournament exists and is open (using supabaseAdmin so RLS doesn't block guests)
+  const { data: tournament, error: tournamentError } = await supabaseAdmin
+    .from("tournaments")
+    .select("id, status")
+    .eq("id", tournamentId)
+    .single();
 
-  // Check if the user is logged in (optional—guests are allowed)
+  if (tournamentError || !tournament) {
+    return { success: false, error: "Tournament not found." };
+  }
+
+  if (tournament.status !== "open") {
+    return {
+      success: false,
+      error: `Sign-ups are currently closed (status: ${tournament.status}).`,
+    };
+  }
+
+  // 2. Check if the user is logged in (optional—guests are allowed)
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   const email = rawEmail || user?.email || null;
 
-  const { error } = await supabase.from("tournament_signups").insert({
+  // 3. Insert using supabaseAdmin so RLS doesn't reject valid guest/player sign-ups
+  const { error } = await supabaseAdmin.from("tournament_signups").insert({
     tournament_id: tournamentId,
     user_id: user?.id ?? null,
     player_name: playerName,
@@ -43,13 +62,6 @@ export async function submitTournamentSignup(
       return {
         success: false,
         error: `"${playerName}" is already signed up for this tournament.`,
-      };
-    }
-    // 42501 = RLS rejected insert (most likely tournament status !== 'open')
-    if (error.code === "42501") {
-      return {
-        success: false,
-        error: "Sign-ups are currently closed for this tournament.",
       };
     }
     return { success: false, error: error.message };
