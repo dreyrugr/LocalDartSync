@@ -48,6 +48,12 @@ export default async function TournamentPage({
 
   // 3. Evaluate role AFTER profile is loaded
   const isStaff = ["organizer", "admin"].includes(profile?.role ?? "");
+  console.log("[TournamentPage auth]", {
+    userId: user?.id ?? null,
+    email: user?.email ?? null,
+    role: profile?.role ?? null,
+    isStaff,
+  });
 
   // 4. Only query full signups (with emails) for organizer/admin
   let signups: {
