@@ -67,7 +67,7 @@ export default function LoginPage() {
   if (userId) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-10">
-        <div className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="rounded-xl border p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
           <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
             LocalDartSync
           </h1>
@@ -85,7 +85,7 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => router.push("/")}
-              className="min-h-11 w-full rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+              className="min-h-11 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-semibold transition dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
             >
               Go to Tournaments
             </button>
@@ -104,7 +104,7 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-10">
-      <div className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="rounded-xl border p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
         <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
           {isSignUp ? "Create Organizer Account" : "Organizer Sign In"}
         </h1>
@@ -129,7 +129,7 @@ export default function LoginPage() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus:border-blue-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className="min-h-11 w-full rounded-lg border px-3 py-2 text-base focus:border-blue-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
               placeholder="you@example.com"
             />
           </div>
@@ -149,7 +149,7 @@ export default function LoginPage() {
               autoComplete={isSignUp ? "new-password" : "current-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus:border-blue-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className="min-h-11 w-full rounded-lg border px-3 py-2 text-base focus:border-blue-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
               placeholder="••••••••"
             />
           </div>

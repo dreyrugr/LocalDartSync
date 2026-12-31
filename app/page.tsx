@@ -10,7 +10,7 @@ const STATUS_STYLES: Record<string, string> = {
   open: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300",
   in_progress:
     "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
-  completed: "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+  completed: "dark:bg-zinc-800 dark:text-zinc-300",
 };
 
 export default async function HomePage() {
@@ -22,7 +22,7 @@ export default async function HomePage() {
     .order("synced_at", { ascending: false });
 
   return (
-    <main className="min-h-screen bg-zinc-50 py-10 dark:bg-zinc-950">
+    <main className="min-h-screen bg-zinc-950 py-10 text-zinc-100">
       <div className="mx-auto max-w-4xl space-y-6 px-6">
         {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
@@ -44,7 +44,7 @@ export default async function HomePage() {
 
         {/* Tournament List */}
         {!tournaments || tournaments.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
+          <div className="rounded-xl border border-dashed p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
             <p className="text-sm text-zinc-500">
               No tournaments synced yet. Click{" "}
               <span className="font-medium text-zinc-900 dark:text-zinc-100">
@@ -63,7 +63,7 @@ export default async function HomePage() {
                 <Link
                   key={t.id}
                   href={`/tournaments/${t.id}`}
-                  className="group flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 shadow-sm transition hover:border-blue-500 hover:shadow dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-blue-500"
+                  className="group flex flex-col justify-between rounded-xl border p-5 shadow-sm transition hover:border-blue-500 hover:shadow dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-blue-500"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -79,7 +79,7 @@ export default async function HomePage() {
 
                     <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                       {t.format && (
-                        <span className="rounded bg-zinc-100 px-2 py-0.5 font-medium capitalize dark:bg-zinc-800">
+                        <span className="rounded px-2 py-0.5 font-medium capitalize dark:bg-zinc-800">
                           {t.format.replace("_", " ")}
                         </span>
                       )}

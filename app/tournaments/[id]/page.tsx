@@ -21,7 +21,7 @@ export default async function TournamentPage({
   }
 
   return (
-    <main className="min-h-screen bg-zinc-50 py-8 dark:bg-zinc-950">
+    <main className="min-h-screen bg-zinc-950 py-8 text-zinc-100">
       <div className="mx-auto max-w-4xl px-6">
         <Link
           href="/"
