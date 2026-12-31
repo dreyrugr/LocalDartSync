@@ -30,11 +30,11 @@ export function TournamentSignupForm({
       const result = await submitTournamentSignup(tournamentId, formData);
       if (result.success) {
         setStatus({ type: "success", text: result.message });
-      } else {
+      } else if ("error" in result) {
         setStatus({ type: "error", text: result.error });
       }
     });
-  }
+  }  
 
   return (
     <form
