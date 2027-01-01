@@ -1,11 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  generateRandomPairs,
-  parsePlayerRoster,
-  type PairingResult,
-} from "@/lib/pairing";
+import { generateRandomPairs, type PairingResult } from "@/lib/pairing";
 
 interface Signup {
   id: string;
@@ -26,6 +22,19 @@ interface Tournament {
   format: string | null;
 }
 
+type RosterPlayer = {
+  id: string;
+  player_name: string;
+  email?: string | null;
+  walker_eligible: boolean;
+  source: "self" | "manual" | "bulk";
+};
+
+function normalizeSource(source: string): RosterPlayer["source"] {
+  if (source === "manual" || source === "bulk") return source;
+  return "self";
+}
+
 export default function TournamentManager({
   tournament,
   initialSignups = [],
@@ -35,65 +44,123 @@ export default function TournamentManager({
 }) {
   const isCompleted = tournament.status === "completed";
   const challongeLink = `https://challonge.com/${tournament.challonge_url}`;
-  const [rawRoster, setRawRoster] = useState("");
+
+  const [roster, setRoster] = useState<RosterPlayer[]>(() => {
+    const seen = new Set<string>();
+    const initial: RosterPlayer[] = [];
+    for (const s of initialSignups) {
+      const name = s.player_name.trim();
+      const key = name.toLowerCase();
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      initial.push({
+        id: s.id,
+        player_name: name,
+        email: s.email,
+        walker_eligible: s.walker_eligible,
+        source: normalizeSource(s.source),
+      });
+    }
+    return initial;
+  });
+
+  const [bulkText, setBulkText] = useState("");
+  const [singleName, setSingleName] = useState("");
   const [preferredWalker, setPreferredWalker] = useState<string>("");
   const [result, setResult] = useState<PairingResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [pushing, setPushing] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
   const [pushErrors, setPushErrors] = useState<{ name: string; reason: string }[]>([]);
 
-  const walkInPlayers = useMemo(() => parsePlayerRoster(rawRoster), [rawRoster]);
+  const hasPendingBulkText = bulkText.trim().length > 0;
 
-  // Combine online sign-ups + manual walk-ins (case-insensitive dedupe)
-  const { players, nonWalkerNames } = useMemo(() => {
-    const seen = new Set<string>();
-    const combined: string[] = [];
-    const noWalk = new Set<string>();
+  const trimmedNames = useMemo(
+    () => roster.map((p) => p.player_name.trim()).filter(Boolean),
+    [roster]
+  );
 
-    for (const s of initialSignups) {
-      const name = s.player_name.trim();
-      const key = name.toLowerCase();
-      if (name && !seen.has(key)) {
-        seen.add(key);
-        combined.push(name);
-        if (!s.walker_eligible) noWalk.add(key);
-      }
+  const nonWalkerNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of roster) {
+      const name = p.player_name.trim();
+      if (name && !p.walker_eligible) set.add(name.toLowerCase());
     }
-
-    for (const name of walkInPlayers) {
-      const key = name.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        combined.push(name);
-      }
-    }
-
-    return { players: combined, nonWalkerNames: noWalk };
-  }, [initialSignups, walkInPlayers]);
+    return set;
+  }, [roster]);
 
   const walkerCandidates = useMemo(
-    () => players.filter((p) => !nonWalkerNames.has(p.toLowerCase())),
-    [players, nonWalkerNames]
+    () => trimmedNames.filter((name) => !nonWalkerNames.has(name.toLowerCase())),
+    [trimmedNames, nonWalkerNames]
   );
 
-  const isOdd = players.length % 2 === 1;
+  const isOdd = trimmedNames.length % 2 === 1;
 
-  // Count raw non-empty entries so we can show how many duplicates were removed
-  const rawEntryCount = useMemo(
-    () =>
-      rawRoster
-        .split(/[\n,]+/)
-        .map((s) => s.trim())
-        .filter(Boolean).length,
-    [rawRoster]
-  );
-  const duplicateCount = Math.max(0, rawEntryCount - players.length);
+  const appendNamesToRoster = (rawNames: string[], source: "manual" | "bulk") => {
+    const cleaned = rawNames.map((n) => n.trim()).filter(Boolean);
+    if (cleaned.length === 0) return;
+
+    setRoster((prev) => {
+      const existing = new Set(prev.map((p) => p.player_name.trim().toLowerCase()));
+      const additions: RosterPlayer[] = [];
+
+      for (const name of cleaned) {
+        const key = name.toLowerCase();
+        if (existing.has(key)) continue;
+        existing.add(key);
+        additions.push({
+          id: crypto.randomUUID(),
+          player_name: name,
+          walker_eligible: true,
+          source,
+        });
+      }
+
+      return [...prev, ...additions];
+    });
+
+    setResult(null);
+    setPushStatus(null);
+    setPushErrors([]);
+  };
+
+  const handleAddBulkToRoster = () => {
+    const incoming = bulkText.split(/[\n,]+/);
+    appendNamesToRoster(incoming, "bulk");
+    setBulkText("");
+  };
+
+  const handleAddSingleToRoster = () => {
+    if (!singleName.trim()) return;
+    appendNamesToRoster([singleName], "manual");
+    setSingleName("");
+  };
+
+  const handleUpdatePlayerName = (id: string, nextName: string) => {
+    setRoster((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, player_name: nextName } : p))
+    );
+    setResult(null);
+  };
+
+  const handleToggleWalker = (id: string) => {
+    setRoster((prev) =>
+      prev.map((p) =>
+        p.id === id ? { ...p, walker_eligible: !p.walker_eligible } : p
+      )
+    );
+  };
+
+  const handleRemovePlayer = (id: string) => {
+    setRoster((prev) => prev.filter((p) => p.id !== id));
+    setResult(null);
+  };
 
   const handleDrawPairs = () => {
-    if (players.length < 2) return;
+    if (hasPendingBulkText || trimmedNames.length < 2) return;
     const pairing = generateRandomPairs(
-      players,
+      trimmedNames,
       isOdd && preferredWalker ? preferredWalker : null
     );
     setResult(pairing);
@@ -128,18 +195,15 @@ export default function TournamentManager({
     return raw.length > 120 ? `${raw.slice(0, 120)}…` : raw;
   };
 
-  const handlePushToChallonge = async () => {
-    if (!result || result.pairs.length === 0) return;
+  const submitParticipants = async (
+    payloadTeams: { name: string; seed: number }[],
+    label: "teams" | "singles"
+  ) => {
     setPushing(true);
     setPushStatus(null);
     setPushErrors([]);
 
     try {
-      const payloadTeams = result.pairs.map((pair, idx) => ({
-        name: pair.displayName,
-        seed: idx + 1,
-      }));
-
       const res = await fetch(`/api/tournaments/${tournament.id}/participants`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -151,7 +215,7 @@ export default function TournamentManager({
 
       const data = await res.json();
       if (!res.ok && res.status !== 207) {
-        setPushStatus(data.error || "Failed to push teams");
+        setPushStatus(data.error || `Failed to push ${label}`);
         return;
       }
 
@@ -167,52 +231,69 @@ export default function TournamentManager({
         return;
       }
 
-      setPushStatus(`Pushed ${data.pushed} teams to Challonge`);
+      setPushStatus(`Pushed ${data.pushed} ${label} to Challonge`);
     } catch {
       setPushStatus("Network error pushing to Challonge");
     } finally {
       setPushing(false);
     }
   };
-  const [clearing, setClearing] = useState(false);
+
+  const handlePushTeamsToChallonge = async () => {
+    if (!result || result.pairs.length === 0) return;
+    const payloadTeams = result.pairs.map((pair, idx) => ({
+      name: pair.displayName,
+      seed: idx + 1,
+    }));
+    await submitParticipants(payloadTeams, "teams");
+  };
+
+  const handlePushSinglesToChallonge = async () => {
+    if (hasPendingBulkText || trimmedNames.length === 0) return;
+    const payloadSingles = trimmedNames.map((name, idx) => ({
+      name,
+      seed: idx + 1,
+    }));
+    await submitParticipants(payloadSingles, "singles");
+  };
 
   const handleClearChallonge = async () => {
     const confirmed = window.confirm(
-      `Remove ALL teams currently listed in "${tournament.title}" on Challonge?`
+      `Remove ALL participants currently listed in "${tournament.title}" on Challonge?`
     );
     if (!confirmed) return;
-  
+
     setClearing(true);
     setPushStatus(null);
     setPushErrors([]);
-  
+
     try {
       const res = await fetch(`/api/tournaments/${tournament.id}/participants`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: tournament.organizer_id }),
       });
-  
+
       const data = await res.json();
       if (!res.ok && res.status !== 207) {
-        setPushStatus(data.error || "Failed to clear teams on Challonge");
+        setPushStatus(data.error || "Failed to clear participants on Challonge");
         return;
       }
-  
+
       setPushStatus(
         data.deleted === 0
           ? "Challonge participant list is already empty"
-          : `Cleared ${data.deleted} teams from Challonge`
+          : `Cleared ${data.deleted} participants from Challonge`
       );
     } catch {
-      setPushStatus("Network error clearing teams on Challonge");
+      setPushStatus("Network error clearing participants on Challonge");
     } finally {
       setClearing(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 overflow-x-hidden p-4 sm:p-6">
+    <div className="mx-auto max-w-5xl space-y-6 overflow-x-hidden p-4 sm:p-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4 dark:border-zinc-800">
         <div className="min-w-0">
@@ -257,194 +338,295 @@ export default function TournamentManager({
           </a>
         </section>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2">
-          {/* Left: Walk-In Roster Input */}
+        <div className="space-y-6">
+          {/* Step 1: Add Players (Bulk Textarea + Single Add) */}
           <section className="space-y-4 rounded-xl border p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold">Walk-In Roster</h2>
-              <span className="shrink-0 text-sm font-medium text-zinc-600 dark:text-zinc-400">
-                {players.length} {players.length === 1 ? "player" : "players"}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">1. Add Players to Roster</h2>
+              {hasPendingBulkText && (
+                <span className="rounded bg-amber-950/60 px-2 py-0.5 text-xs font-medium text-amber-300">
+                  Unsaved names in text area
+                </span>
+              )}
             </div>
 
-            {initialSignups.length > 0 && (
-              <div className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
-                <p className="text-xs font-medium text-zinc-400">
-                  Online Sign-Ups ({initialSignups.length})
-                </p>
-                <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
-                  {initialSignups.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-2">
-                      <span className="truncate text-zinc-200">{s.player_name}</span>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {s.email && (
-                          <span className="max-w-[140px] truncate text-zinc-500">
-                            {s.email}
-                          </span>
-                        )}
-                        {!s.walker_eligible && (
-                          <span className="rounded bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                            No Walk
-                          </span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={singleName}
+                onChange={(e) => setSingleName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddSingleToRoster();
+                  }
+                }}
+                placeholder="Add single player name..."
+                className="min-h-11 flex-1 rounded-lg border border-zinc-300 bg-transparent px-3 text-sm dark:border-zinc-700"
+              />
+              <button
+                type="button"
+                onClick={handleAddSingleToRoster}
+                disabled={!singleName.trim()}
+                className="min-h-11 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                Add Player
+              </button>
+            </div>
+
             <textarea
-              value={rawRoster}
-              onChange={(e) => setRawRoster(e.target.value)}
-              rows={10}
+              value={bulkText}
+              onChange={(e) => setBulkText(e.target.value)}
+              rows={5}
               placeholder={
-                "Paste or type player names (one per line or comma-separated)\n\ne.g.\nAlex\nJordan\nSam\nTaylor\nCasey"
+                "Paste walk-in names (one per line or comma-separated) and save them into the roster below..."
               }
               className="w-full rounded-lg border border-zinc-300 bg-transparent p-3 text-base focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 sm:text-sm dark:border-zinc-700"
             />
 
-            {duplicateCount > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
-                {duplicateCount} duplicate{" "}
-                {duplicateCount === 1 ? "name" : "names"} automatically ignored.
-              </p>
-            )}
-
-            {/* Optional Walker Lock */}
-            {isOdd && players.length >= 3 && (
-              <div className="space-y-1.5 rounded-lg border border-amber-800 bg-amber-950/30 p-3">
-                <label
-                  htmlFor="walker-select"
-                  className="block text-xs font-medium text-amber-300"
-                >
-                  Odd player count ({players.length}) — Choose a walker or leave random:
-                </label>
-                <select
-                  id="walker-select"
-                  value={preferredWalker}
-                  onChange={(e) => setPreferredWalker(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-amber-800 bg-zinc-900 px-2.5 py-1.5 text-base text-zinc-100 sm:min-h-10 sm:text-sm"
-                >
-                  <option value="">🎲 Pick walker randomly</option>
-                  {walkerCandidates.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleDrawPairs}
-              disabled={players.length < 2}
-              className="min-h-11 w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {result ? "Re-Draw Random Pairs" : "Draw Random Pairs"}
-            </button>
-          </section>
-
-          {/* Right: Generated Pairs */}
-          <section className="space-y-4 rounded-xl border p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold">Generated Teams</h2>
-              {result && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleAddBulkToRoster}
+                disabled={!hasPendingBulkText}
+                className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Save Text Area to Roster
+              </button>
+              {hasPendingBulkText && (
                 <button
                   type="button"
-                  onClick={handleCopyForChallonge}
-                  className="min-h-9 rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  onClick={() => setBulkText("")}
+                  className="min-h-11 rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
-                  {copied ? "Copied!" : "Copy List"}
+                  Discard Text
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Step 2: Editable Unified Roster */}
+          <section className="space-y-4 rounded-xl border p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">
+                2. Review &amp; Edit Roster ({trimmedNames.length})
+              </h2>
+              {roster.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoster([]);
+                    setResult(null);
+                  }}
+                  className="text-xs font-medium text-red-400 hover:underline"
+                >
+                  Clear All
                 </button>
               )}
             </div>
 
-            {!result ? (
-              <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 sm:h-64 dark:border-zinc-700">
-                Add at least 2 players and click &ldquo;Draw Random Pairs&rdquo;
-                to generate teams.
-              </div>
+            {roster.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-zinc-700 p-6 text-center text-sm text-zinc-500">
+                No players in the roster yet. Add a player or save text area
+                names above.
+              </p>
             ) : (
-              <div className="space-y-3">
-                <ul className="divide-y divide-zinc-200 rounded-lg border dark:divide-zinc-800 dark:border-zinc-800">
-                  {result.pairs.map((pair, idx) => (
-                    <li
-                      key={pair.id}
-                      className="flex min-w-0 items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+              <ul className="max-h-80 divide-y divide-zinc-800 overflow-y-auto rounded-lg border border-zinc-800">
+                {roster.map((player, idx) => (
+                  <li
+                    key={player.id}
+                    className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm sm:flex-nowrap"
+                  >
+                    <span className="w-6 shrink-0 text-xs text-zinc-500">
+                      {idx + 1}.
+                    </span>
+                    <input
+                      type="text"
+                      value={player.player_name}
+                      onChange={(e) =>
+                        handleUpdatePlayerName(player.id, e.target.value)
+                      }
+                      aria-label={`Player ${idx + 1} name`}
+                      className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-sm text-zinc-100"
+                    />
+                    <label className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={player.walker_eligible}
+                        onChange={() => handleToggleWalker(player.id)}
+                      />
+                      Walker OK
+                    </label>
+                    <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase text-zinc-400">
+                      {player.source}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePlayer(player.id)}
+                      className="shrink-0 rounded px-2 py-1 text-xs font-medium text-red-400 hover:bg-red-950/40"
                     >
-                      <span className="shrink-0 font-medium text-zinc-400">
-                        Team {idx + 1}
-                      </span>
-                      <span className="min-w-0 break-words text-right font-semibold">
-                        {pair.displayName}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-
-                {result.walker && (
-                  <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-amber-300 px-3.5 py-2.5 text-sm dark:border-amber-800 dark:bg-amber-950/30">
-                    <span className="shrink-0 font-medium text-amber-800 dark:text-amber-300">
-                      Walker
-                    </span>
-                    <span className="min-w-0 break-words text-right font-semibold text-amber-900 dark:text-amber-100">
-                      {result.walker}
-                    </span>
-                  </div>
-                )}
-
-                <p className="text-xs text-zinc-500">
-                  {result.pairs.length} teams generated from{" "}
-                  {result.totalPlayers} players
-                  {result.walker ? " (plus 1 walker)." : "."}
-                </p>
-              </div>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
 
-            <div className="mt-4 space-y-2">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            {/* Step 3: Finalize Format (Singles vs Random Pairs) */}
+            <div className="space-y-3 border-t border-zinc-800 pt-4">
+              <h3 className="text-sm font-semibold text-zinc-200">
+                3. Finalize Format
+              </h3>
+
+              {isOdd && trimmedNames.length >= 3 && (
+                <div className="space-y-1.5 rounded-lg border border-amber-800 bg-amber-950/30 p-3">
+                  <label
+                    htmlFor="walker-select"
+                    className="block text-xs font-medium text-amber-300"
+                  >
+                    Odd player count ({trimmedNames.length}) — Choose a walker for
+                    pairs or leave random:
+                  </label>
+                  <select
+                    id="walker-select"
+                    value={preferredWalker}
+                    onChange={(e) => setPreferredWalker(e.target.value)}
+                    className="min-h-10 w-full rounded-md border border-amber-800 bg-zinc-900 px-2.5 py-1.5 text-sm text-zinc-100"
+                  >
+                    <option value="">🎲 Pick walker randomly</option>
+                    {walkerCandidates.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <button
                   type="button"
-                  onClick={handlePushToChallonge}
-                  disabled={pushing || !result || result.pairs.length === 0}
-                  className="min-h-11 w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                  onClick={handlePushSinglesToChallonge}
+                  disabled={
+                    pushing || clearing || hasPendingBulkText || trimmedNames.length === 0
+                  }
+                  className="min-h-11 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {pushing ? "Pushing to Challonge..." : "Push Teams to Challonge"}
+                  {pushing
+                    ? "Pushing..."
+                    : `Push Singles to Challonge (${trimmedNames.length})`}
                 </button>
-                {pushStatus && (
-                  <p
-                    className={`text-xs font-medium ${
-                      pushErrors.length > 0
-                        ? "text-amber-700 dark:text-amber-400"
-                        : "text-emerald-700 dark:text-emerald-400"
-                    }`}
-                  >
-                    {pushStatus}
-                  </p>
-                )}
+
+                <button
+                  type="button"
+                  onClick={handleDrawPairs}
+                  disabled={
+                    pushing || clearing || hasPendingBulkText || trimmedNames.length < 2
+                  }
+                  className="min-h-11 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {result ? "Re-Draw Random Pairs" : "Draw Random Pairs"}
+                </button>
+
                 <button
                   type="button"
                   onClick={handleClearChallonge}
                   disabled={clearing || pushing}
-                  className="min-h-11 w-full rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto dark:border-red-900 dark:bg-zinc-900 dark:text-red-400 dark:hover:bg-red-950/30"
+                  className="min-h-11 rounded-lg border border-red-900 bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-red-400 transition hover:bg-red-950/30 disabled:cursor-not-allowed disabled:opacity-50 sm:ml-auto"
                 >
-                  {clearing ? "Clearing..." : "Clear Teams"}
+                  {clearing ? "Clearing..." : "Clear Bracket"}
                 </button>
               </div>
 
-              {pushErrors.length > 0 && (
-                <ul className="space-y-1 rounded-lg border border-amber-300 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-                  {pushErrors.map((err) => (
-                    <li key={err.name} className="break-words">
-                      <span className="font-semibold">{err.name}:</span>{" "}
-                      {err.reason}
-                    </li>
-                  ))}
-                </ul>
+              {hasPendingBulkText && (
+                <p className="text-xs text-amber-400">
+                  Save or discard the names in the text area before pushing
+                  singles or drawing pairs.
+                </p>
               )}
             </div>
           </section>
+
+          {/* Generated Pairs Preview (Only shown after Draw Random Pairs) */}
+          {result && (
+            <section className="space-y-4 rounded-xl border p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Generated Teams</h2>
+                <button
+                  type="button"
+                  onClick={handleCopyForChallonge}
+                  className="min-h-9 rounded-md border border-zinc-700 px-3 py-1.5 text-xs font-medium hover:bg-zinc-800"
+                >
+                  {copied ? "Copied!" : "Copy List"}
+                </button>
+              </div>
+
+              <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800">
+                {result.pairs.map((pair, idx) => (
+                  <li
+                    key={pair.id}
+                    className="flex min-w-0 items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                  >
+                    <span className="shrink-0 font-medium text-zinc-400">
+                      Team {idx + 1}
+                    </span>
+                    <span className="min-w-0 break-words text-right font-semibold">
+                      {pair.displayName}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              {result.walker && (
+                <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-amber-800 bg-amber-950/30 px-3.5 py-2.5 text-sm">
+                  <span className="shrink-0 font-medium text-amber-300">
+                    Walker
+                  </span>
+                  <span className="min-w-0 break-words text-right font-semibold text-amber-100">
+                    {result.walker}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-zinc-500">
+                  {result.pairs.length} teams generated from {result.totalPlayers}{" "}
+                  players{result.walker ? " (plus 1 walker)." : "."}
+                </p>
+                <button
+                  type="button"
+                  onClick={handlePushTeamsToChallonge}
+                  disabled={pushing || clearing || result.pairs.length === 0}
+                  className="min-h-11 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {pushing
+                    ? "Pushing Teams..."
+                    : `Push Teams to Challonge (${result.pairs.length})`}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Status & Partial Failure Output */}
+          {pushStatus && (
+            <p
+              className={`text-xs font-medium ${
+                pushErrors.length > 0 ? "text-amber-400" : "text-emerald-400"
+              }`}
+            >
+              {pushStatus}
+            </p>
+          )}
+
+          {pushErrors.length > 0 && (
+            <ul className="space-y-1 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-xs text-amber-200">
+              {pushErrors.map((err) => (
+                <li key={err.name} className="break-words">
+                  <span className="font-semibold">{err.name}:</span> {err.reason}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>
